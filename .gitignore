@@ -6,3 +6,5 @@ hooks/.rules-checksum
 
 # Local settings (personal permissions, not shared)
 .claude/settings.local.json
+.agents/skills/
+.claude/skills/find-skills
