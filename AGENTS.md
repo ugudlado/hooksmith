@@ -1,121 +1,90 @@
-# Hooksmith
+# Working on Hooksmith (for agents)
 
-Declarative YAML hook rules for Claude Code. Pure bash, no compile step.
+Hooksmith is a Claude Code plugin for declarative hook rules: you write YAML rules, and one universal evaluator (`hooksmith eval`, registered for every event in `hooks/hooks.json`) decides allow, deny, ask or add context at runtime. Pure bash with `jq` as the only external dependency, no compile step. Layout: `bin/hooksmith` (CLI), `lib/` (evaluator, core helpers, CLI subcommands), `packs/starter/` (installable rule pack), `skills/hooksmith/` (skill for writing rules), `examples/`, `tests/`. [README.md](README.md) is the user guide; read it before changing behaviour.
 
 ## Commands
 
-```bash
-bash tests/run-tests.sh        # Run all tests (100 tests, custom runner)
-hooksmith list                  # Show registered rules
-hooksmith init                  # Regenerate hooks.json from rules
-hooksmith pack <subcommand>     # Manage rule packs (install/update/remove/list)
-hooksmith eval                  # Evaluate rules (called by hooks.json, not directly)
-```
+| What | Command |
+| --- | --- |
+| Lint | None configured (`shellcheck` is installed locally and reports a few existing warnings) |
+| Types | None |
+| Tests | `bash tests/run-tests.sh` (custom runner, 100 tests; run it with the sandbox off, it needs filesystem access) |
+| Build | None |
+| Dev | `claude --plugin-dir <path to this checkout>`; `hooksmith list`, `hooksmith init`, `hooksmith pack <install\|update\|remove\|list>`, `hooksmith convert` |
 
-## Architecture
+## Read before you change
 
-```
-bin/
-└── hooksmith              — CLI dispatcher (on PATH via plugin bin/)
-lib/
-├── eval.sh                — Rule evaluator (event-keyed map routing)
-├── core/
-│   ├── config.sh          — Paths, rule discovery, debug logging
-│   ├── hooklib.sh         — Helpers for run scripts (read_input, get_field, deny, ask, context)
-│   └── map.sh             — Auto-indexing map builder (.hooksmith/.map.json)
-└── cli/
-    ├── init.sh            — Scan rules → rebuild map + hooks.json events
-    ├── list.sh            — List registered rules
-    ├── convert.sh         — Migrate settings.json hooks to YAML
-    └── pack.sh            — Pack management (install/update/remove/list)
-hooks/
-└── hooks.json             — Static routing table (hooksmith eval for each event)
-skills/
-└── hooksmith/             — Skill for creating rules via Claude
-.claude-plugin/
-└── plugin.json            — Plugin manifest (version, metadata)
-examples/                  — Example rules for each mechanism
-packs/
-└── starter/               — Starter pack (installable via hooksmith pack install)
-```
+- **What it is for and its rules:** [PRODUCT.md](PRODUCT.md).
+- **How it's built (layout, eval pipeline, conventions, scopes):** [docs/architecture.md](docs/architecture.md).
+- **User guide, rule format, packs:** [README.md](README.md); the release history is [CHANGELOG.md](CHANGELOG.md).
+- **Decisions, upkeep log and known gaps:** [docs/setup-notes.md](docs/setup-notes.md).
+- **Design history:** `openspec/changes/` (`LEAN-HOOK-ENGINE`, `hooksmith-registry`).
 
-## Eval Pipeline
+## Rules
 
-1. Claude Code fires event → calls `hooksmith eval` via hooks.json
-2. eval.sh reads stdin JSON, extracts `hook_event_name` + `tool_name`
-3. Looks up event in .hooksmith/.map.json (event-keyed index)
-4. Filters by tool matcher regex, evaluates matching rules
-5. First rule that triggers emits JSON decision (deny/ask/context)
+- There is no CI. Run `bash tests/run-tests.sh` yourself (all 100 must pass) before you push or merge. A new rule mechanism or decision type gets a fixture in `tests/fixtures/` and a test.
+- Nothing runs from the main checkout unless you load it as a plugin (`--plugin-dir`). Don't edit the user's `~/.config/hooksmith/` rules or packs while testing; use a temp dir through the `USER_RULES_DIR`, `PROJECT_RULES_DIR` and `PACKS_DIR` overrides.
+- Pure bash: `set -uo pipefail` in every script, POSIX ERE for regex (`[[:space:]]`, not `\s`), bash 3.2 compatible for the hook runtime (`lib/cli/convert.sh` is the one exception: it uses `declare -A`, so it needs bash 4+), and no dependency beyond `jq`.
+- Releases: bump the version in `.claude-plugin/plugin.json`, add a `CHANGELOG.md` entry, and tag. The project skill `.claude/skills/release-prep` does this.
+- Requires Claude Code v2.1.91 or later (plugin `bin/` on PATH).
+- Gotchas:
+  - `MAP_FILE` falls back to `TMPDIR` when `~/.config/hooksmith` isn't writable (sandbox compatibility).
+  - A pack rule with the same name as a user or project rule is silently overridden, not evaluated.
+  - `hooks.json` is static and registers `hooksmith eval` for all events; the map (`.hooksmith/.map.json`) decides which events have active rules.
+  - In `run` rules with `deny: true`, the script's stdout becomes the deny reason.
+  - Packs record their origin in `.packinfo`, which `hooksmith pack update` needs.
 
-## Key Conventions
+<!-- shared-rules:start v=246e2137 (synced from Hawkeye skills/project-setup/agent-files/shared-rules.md; edit it there) -->
+## Shared rules (every project)
 
-- Pure bash — only external dep is `jq`
-- `set -uo pipefail` in all scripts
-- POSIX ERE for regex (use `[[:space:]]` not `\s`)
-- Map auto-rebuilds when any rule file is newer than .map.json
-- hooks.json is a static file — registers `hooksmith eval` for all events
-- Rule files: YAML with `rules:` array, discovered from .hooksmith/hooks/, ~/.config/hooksmith/hooks/, and ~/.config/hooksmith/packs/*/
-- Rule precedence: project > user > pack (name-based dedup, first wins)
-- Pack scripts use relative paths from the rule file's directory
-- CLI dispatcher lives in `bin/hooksmith` — Claude Code adds `bin/` to PATH automatically
-
-## Testing
-
-- Custom test runner at tests/run-tests.sh (no framework)
-- Fixtures in tests/fixtures/ — JSON payloads piped to eval
-- Tests verify eval decisions (allow/deny/ask/context) for each mechanism
-- Run with sandbox disabled — tests need filesystem access
-
-## Gotchas
-
-- MAP_FILE location falls back to TMPDIR if ~/.config/hooksmith is not writable (sandbox compat)
-- Pack rules with same name as user/project rules are silently overridden (not evaluated)
-- Packs store origin info in .packinfo for `hooksmith pack update` to work
-- hooks.json registers all events (static file) — map determines which have active rules
-- `deny: true` in run rules means script stdout becomes the deny reason
-- Plugin version lives in .claude-plugin/plugin.json (bump on release)
-- Requires Claude Code v2.1.91+ (plugin `bin/` support)
-
-<!-- cc-profile:agents:start (generated) -->
-## Shared agent rules
-
-Every rule here traces to a real incident. Add rules only with an incident behind them; delete rules that stop firing.
+Every repo carries the same copy of this section, so each one works on its own without user-global instructions. Don't edit it here: change the source in Hawkeye (`skills/project-setup/agent-files/shared-rules.md`) and sync it to the repos with `pnpm agent-files`.
 
 ### Memory
 
-- The memory plane is **agentmemory** (hub `https://vmi3254961.tail4397c5.ts.net:3111` (tailnet; bearer `AGENTMEMORY_SECRET` from `~/.agentmemory/hub.env`), MCP `agentmemory`, skills `/remember` `/recall` `/handoff` `/recap`). Durable knowledge — decisions, gotchas, how-things-work, cross-session state — goes there via `remember`; past-work questions go through `recall`/`smart-search` FIRST, before grep-archaeology or any per-tool memory. Do not create new per-agent or per-tool memory silos.
-- Active multi-step work uses a **scratchpad slot** (agentmemory `memory_slot_*` / REST `/agentmemory/slot*`) keyed by ticket or `<repo>_<branch>` (`[a-z0-9_]`, e.g. `buzz_17`), shared by Cursor, Claude Code and Codex. Keep its Goal / State / Next steps / Key file paths / Dead ends current; in Claude Code the scratchpad mod logs each turn under `## Log`. Never delete a slot or save it to memory yourself: the user reviews it (`/scratchpad` in Claude Code) and saves or discards.
-- **Scoping**: `memory_save` does NOT derive the project from cwd — pass `project` explicitly (the repo's directory name, e.g. `paperclip-factory`) for project-specific memory; machine-wide knowledge uses no project plus concept tag `global`. Recall project-first, then global/unfiltered.
-- When continuing implementation after a prior agent session, treat recent agentmemory observations for the same project/topic as the default source of truth unless the code has since diverged.
+- Shared memory is **Basic Memory** (MCP server `basic-memory`, project `memory`), used by Claude Code, Codex, pi and Hermes on every machine, so work can move between agents.
+- Before starting, search it for this repo (`bm_search`, then `bm_read` or `bm_context`). Recent sessions from other agents are there.
+- Save durable facts, decisions and preferences with `bm_write` into `<repo>/notes/` (the git repo's name; a worktree counts as its repo), or `global/notes/` when they aren't tied to one repo. Read first and update an existing note instead of adding a near-duplicate. Session notes are captured automatically; don't write them by hand.
+- Decisions and known gaps about this repo's own setup also go in `docs/setup-notes.md`.
 
-### Orchestration
+### Project docs
 
-- The main agent plans, scopes, integrates, and resolves decisions; subagents execute concrete edits. Use the smaller/cheaper model for execution, the strongest model for conflict-laden merges, cross-cutting refactors, and subtle debugging.
-- **Route work by task type to the matching skill, not a bespoke per-agent file.** Skills are portable across coding agents (Claude Code, Cursor, Codex); per-harness subagent tool/MCP scoping is not. Use: `explorer` for investigating a bug, tracing code, or read-only impact analysis; `designer` for planning an approach or breaking work into tasks; `developer` for implementing a scoped change from a plan/brief; `code-reviewer` for reviewing a diff; `design-reviewer` for reviewing a design/plan before implementation. (2026-09-15, playr session: Cursor/Codex agent formats can't express tool restriction.)
+Every repo has the same docs, and `AGENTS.md` links them under **Read before you change**:
+
+- `PRODUCT.md`: what the product is, who it's for, what it must and must never do. Product truth; read it before changing behaviour.
+- `docs/architecture.md`: how it's built: layers and where code goes, data flow, storage, integrations, and the decisions behind them.
+- `docs/setup-notes.md`: decisions about tooling, the upkeep log, known gaps.
+- `README.md`: how a person runs it.
+
+When a change alters what one of these says, update it in the same PR. Keep `AGENTS.md` to what an agent needs every session and link the rest.
+
+### How work is done
+
+- A change that ends in a PR follows the `develop` skill. The development skills (`explorer`, `designer`, `design-reviewer`, `developer`, `code-reviewer`, `qa-tester`, `learner`) live in `ugudlado/agent-skills` (`~/code/agent-skills`); improve them there, not in a copy.
+- New projects, setup gaps, security reviews and upkeep (PR triage, green checks, branch cleanup) follow Hawkeye's `skills/project-setup` skill.
+- Keep the main checkout on `main` with no uncommitted changes. Do branch work in a worktree inside the repo's own `.tmp/` folder (`git worktree add .tmp/<slug> -b <branch>`; `.tmp/` is git-ignored). Repo scratch files go in `.tmp/` too.
+- Commit, push, open or merge a PR only when asked. Run the repo's checks (the Commands above) before calling a PR ready; when the repo has no CI, paste the local results in the PR.
+- After a merge, delete the branch locally and on `origin`. When cleaning up, compare a branch's content with `main`: `git branch --merged` misses squash merges.
+- The repo is self-sufficient: the rules, plugins and MCP servers it needs are declared in it (`AGENTS.md`, `.claude/settings.json`, `.mcp.json`), not in user-global config. `AGENTS.md` is the one instruction file every agent reads; there is no `CLAUDE.md`.
+- Skills are installed per repo with `npx skills` and pinned in `skills-lock.json` (committed); `.agents/skills/` and the `.claude/skills/<name>` links are git-ignored. After cloning, and in each new `.tmp/<slug>` worktree (both folders are git-ignored), restore them with `npx -y skills@1.10.0 install -a claude-code codex -y`. Never install skills globally (`-g`).
 
 ### Working rules
 
-- When a constraint has ambiguous units or type (length limit, field type, API shape), state the assumption explicitly before building — don't guess.
-- Before any destructive or scope-expanding change (removing files from git, changing tracked configs, deleting branches), state the rationale and confirm there isn't a smaller fix.
-- For tooling, library versions, or external APIs, verify instead of answering from memory — prefer context7 docs, else web search.
-- Before speccing tests, confirm the test tooling actually exists in the project (check package.json / lockfile) — don't assume a library is installed.
-- If you notice a security issue outside the task scope, flag it — don't silently fix it.
-- When you don't know something, say "I'm not sure about X" and propose how to verify it — never guess an answer.
-- Create worktrees under `.worktrees/<name>` inside the repo (gitignored), not an external directory.
-- Put repo-related scratch files in `.tmp/` inside the repo (gitignored), not `/tmp`. Doesn't override a harness's own per-session scratchpad.
-- This repo is self-sufficient: plugins, skills, MCP servers and these rules are declared here, not in user-global config. Need something new? Add it to this repo (`cc-profile`, `npx skills add`, `.mcp.json`).
+- When a constraint is ambiguous (units, types, API shape), state your assumption before building.
+- Before a destructive or scope-expanding change (deleting files or branches, changing tracked config), say why and check there isn't a smaller fix.
+- Check versions, libraries and external APIs in their docs or on the web, not from memory. Before planning tests, check the test tooling is actually installed.
+- Secrets are never printed, logged or committed. Keep `.env*` ignored and an `.env.example` instead.
+- Flag a security issue outside the task's scope; don't fix it silently.
+- If you don't know, say so and say how you'd find out.
+- In a sandbox, `gh` and `git push` can fail with a TLS error (`x509: OSStatus -26276`), and tests that bind a local port fail when port binding is blocked. Re-run those outside the sandbox before calling it a bug.
 
 ### Communication
 
-- Short responses by default; extremely concise when reporting — sacrifice grammar for concision. Conclusions first, reasoning after. Don't sugarcoat technical risks.
-- No cheerleading, no filler, no "great question".
-- Disagree when you have good reason; state your confidence.
-- If something is unclear, ask one focused question — not five.
-<!-- cc-profile:agents:end -->
+- Short by default, conclusions first. No filler. Don't play down technical risk.
+- Disagree when you have a reason, and say how sure you are. When something is unclear, ask one focused question.
 
-<!-- cc-profile:claude:start (generated) -->
-## Claude Code specifics
+### Models
 
-- **Fable is the architect, not the builder.** When the main session runs Fable (or any Mythos-class model), it plans, designs, reviews, orchestrates, and resolves decisions; it does not write or edit code itself beyond trivial one-line fixes and config nudges. Every implementation, refactor, test-writing, exploration, and mechanical-edit task goes to a subagent (Agent tool): `model: "sonnet"` by default; `model: "opus"` only for judgment-heavy work. Fable verifies the subagent's result (run the checks, read the diff) and commits. (2026-09-02, loop-design session burning Fable tokens; 2026-09-03, narada restructure confirming the split.)
-- The harness's file memory (`memory/` + MEMORY.md) is for session-bootstrap pointers only. Full memory content belongs in agentmemory.
-<!-- cc-profile:claude:end -->
+- **Opus drives**: it orchestrates, plans, scopes, integrates and makes the decisions.
+- **Fable reviews**: plans before implementation, and code and PRs before merge.
+- **Smaller models execute**: Sonnet by default, Haiku for mechanical edits, Opus for judgment-heavy execution (cross-cutting refactors, tricky merges, subtle debugging). The driver checks their result (runs the checks, reads the diff) before committing.
+<!-- shared-rules:end -->
