@@ -24,7 +24,7 @@ Hooksmith is a Claude Code plugin for declarative hook rules: you write YAML rul
 
 - There is no CI. Run `bash tests/run-tests.sh` yourself (all 100 must pass) before you push or merge. A new rule mechanism or decision type gets a fixture in `tests/fixtures/` and a test.
 - Nothing runs from the main checkout unless you load it as a plugin (`--plugin-dir`). Don't edit the user's `~/.config/hooksmith/` rules or packs while testing; use a temp dir through the `USER_RULES_DIR`, `PROJECT_RULES_DIR` and `PACKS_DIR` overrides.
-- Pure bash: `set -uo pipefail` in every script, POSIX ERE for regex (`[[:space:]]`, not `\s`), bash 3.2 compatible, and no dependency beyond `jq`.
+- Pure bash: `set -uo pipefail` in every script, POSIX ERE for regex (`[[:space:]]`, not `\s`), bash 3.2 compatible for the hook runtime (`lib/cli/convert.sh` is the one exception: it uses `declare -A`, so it needs bash 4+), and no dependency beyond `jq`.
 - Releases: bump the version in `.claude-plugin/plugin.json`, add a `CHANGELOG.md` entry, and tag. The project skill `.claude/skills/release-prep` does this.
 - Requires Claude Code v2.1.91 or later (plugin `bin/` on PATH).
 - Gotchas:

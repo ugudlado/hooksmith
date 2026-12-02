@@ -12,5 +12,6 @@ Decisions about hooksmith's tooling and checks, the upkeep log, and gaps that ar
 
 - No CI: tests and releases are run by hand.
 - No linter or formatter configured; `shellcheck` reports existing warnings (SC2034, SC2064, SC2207).
-- `.claude/settings.json` and `.claude/profiles` are from the retired cc-profile (agentmemory) setup and may still enable the `agentmemory` plugin.
 - `plugin.json` describes hooksmith as "compiled to native Claude Code hooks", which is the pre-2.0 model; the README describes the current runtime evaluator.
+- `lib/cli/convert.sh:131` uses `declare -A` (associative array), which needs bash 4+, so it breaks the "bash 3.2 compatible" rule (macOS ships 3.2). Either rewrite it without associative arrays or require a newer bash for `convert`.
+- The sync removed the retired `agentmemory` plugin from `.claude/settings.json` and deleted the `.claude/profiles` leftover (cc-profile).
